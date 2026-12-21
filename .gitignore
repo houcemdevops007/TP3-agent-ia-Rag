@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+resultats/
+memoire.db
+.env
+kubeconfig
+sans.json
+avec.json
