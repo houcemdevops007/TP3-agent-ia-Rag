@@ -49,15 +49,20 @@ cd ~/TP3-agent-ia-Rag                    # racine du dépôt : les commandes du 
 kubectl apply -f manifests/pgvector.yaml
 kubectl -n agent-ia rollout status statefulset/pgvector
 kubectl -n agent-ia exec pgvector-0 -- psql -U rag -c "CREATE EXTENSION IF NOT EXISTS vector; SELECT extversion FROM pg_extension WHERE extname='vector';"</code></pre></div>
-<label class="etape"><input type="checkbox"><span>Ouvrir l'accès depuis votre poste</span></label>
-<div class="bloc"><pre><code>kubectl -n agent-ia port-forward svc/pgvector 5432:5432 &amp;     # garder ce terminal ouvert
-export RAG_DSN=postgresql://rag:$MDP@localhost:5432/rag
+<label class="etape"><input type="checkbox"><span>Se connecter à la base par son Service ClusterIP</span></label>
+<p>Lancez ces commandes <b>sur un nœud du cluster</b>. Le Service <code>pgvector</code> a une adresse interne fixe, joignable depuis les pods et les nœuds : pas besoin de <code>port-forward</code>, ni de garder un terminal ouvert.</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia get svc pgvector                    # TYPE ClusterIP, port 5432
+PG_IP=$(kubectl -n agent-ia get svc pgvector -o jsonpath='{.spec.clusterIP}')
+MDP=$(kubectl -n agent-ia get secret pgvector -o jsonpath='{.data.mot-de-passe}' | base64 -d)
+timeout 3 bash -c "&lt;/dev/tcp/$PG_IP/5432" && echo "base joignable"
+export RAG_DSN=postgresql://rag:$MDP@$PG_IP:5432/rag
 export OLLAMA_URL=http://172.16.3.60:11434
 cd ~/TP3-agent-ia-Rag
 python3 -m venv .venv && . .venv/bin/activate      # un venv propre à ce TP
 pip install -r requirements.txt pytest
 RAG_DSN=postgresql://test@localhost:1/test python -m pytest -q tests   # 2 passed, 2 skipped</code></pre></div>
-<p>Les deux tests ignorés ont besoin d'une base de test : ils <b>vident la table</b> <code>morceaux</code>, d'où le <code>RAG_DSN</code> factice qui les écarte de votre base. Dans chaque nouveau terminal de ce TP : <code>cd ~/TP3-agent-ia-Rag && . .venv/bin/activate</code>, puis réexportez <code>RAG_DSN</code> et <code>OLLAMA_URL</code>. Le dépôt contient aussi, dans <code>tp1/app/</code>, le code du TP1 que l'évaluation réutilise (collecte des faits, diagnostic).</p>
+<p>Les deux tests ignorés ont besoin d'une base de test : ils <b>vident la table</b> <code>morceaux</code>, d'où le <code>RAG_DSN</code> factice qui les écarte de votre base. Dans chaque nouveau terminal de ce TP : <code>cd ~/TP3-agent-ia-Rag && . .venv/bin/activate</code>, puis relancez les lignes <code>PG_IP</code>, <code>MDP</code> et les deux <code>export</code>. Le dépôt contient aussi, dans <code>tp1/app/</code>, le code du TP1 que l'évaluation réutilise (collecte des faits, diagnostic).</p>
+<div class="note"><b>Deux façons de nommer la même base.</b> Dans le cluster, les pods utilisent le nom DNS <code>pgvector.agent-ia.svc</code> : c'est ce que contient le secret <code>rag-dsn</code>. Un nœud ne résout pas ce nom en général, d'où l'adresse IP ici. Si « base joignable » ne s'affiche pas, vous n'êtes probablement pas sur un nœud du cluster : connectez-vous-y en SSH.</div>
 
 <h2 id="s3"><span class="n">3</span>Indexer les runbooks</h2>
 <label class="etape"><input type="checkbox"><span>Lire le découpage et le schéma</span></label>
@@ -68,7 +73,7 @@ python -m rag.indexer runbooks/        # Bilan : 0 nouveau, 0 supprimé
 kubectl -n agent-ia exec pgvector-0 -- psql -U rag -c "SELECT source, section, left(contenu, 60) FROM morceaux LIMIT 5;"</code></pre></div>
 <label class="etape"><input type="checkbox"><span>Modifier un runbook et réindexer</span></label>
 <p>Ajoutez une phrase dans la section « Correction » de <code>rb-02-oomkilled.md</code>, puis relancez l'indexation : un seul morceau est revectorisé, et l'ancienne version est supprimée.</p>
-<div class="note"><b>Variante dans le cluster</b> (après la partie 5, qui construit l'image avec le module <code>rag</code>). Un Job fait la même chose sans port-forward : <code>kubectl -n agent-ia create configmap runbooks --from-file=runbooks/</code>, puis <code>sed "s#IMAGE_MCP_RAG#$IMAGE_MCP_RAG#" manifests/indexation-job.yaml | kubectl apply -f -</code>. Au TP4, un workflow s'en chargera automatiquement.</div>
+<div class="note"><b>Variante dans le cluster</b> (après la partie 5, qui construit l'image avec le module <code>rag</code>). Un Job fait la même chose, sans rien lancer sur le nœud : <code>kubectl -n agent-ia create configmap runbooks --from-file=runbooks/</code>, puis <code>sed "s#IMAGE_MCP_RAG#$IMAGE_MCP_RAG#" manifests/indexation-job.yaml | kubectl apply -f -</code>. Au TP4, un workflow s'en chargera automatiquement.</div>
 
 <h2 id="s4"><span class="n">4</span>Chercher, et mesurer la recherche</h2>
 <label class="etape"><input type="checkbox"><span>Essayer quelques questions</span></label>
