@@ -131,11 +131,15 @@ hybride        0.8     1.0     0.9</code></pre></div>
 <p>Le serveur MCP du TP2 contient déjà l'outil <code>chercher_runbook</code>, activé seulement si <code>RAG_DSN</code> est défini. Mais l'image du TP2 n'a pas le module <code>rag</code> de ce TP : on construit une nouvelle image à partir de celle du TP2, en y ajoutant <code>rag/</code> et ses dépendances (<code>serveur-mcp/Dockerfile</code>).</p>
 <label class="etape"><input type="checkbox"><span>Construire l'image du serveur MCP avec le module rag</span></label>
 <div class="bloc"><pre><code>cd ~/TP3-agent-ia-Rag
-export IMAGE_MCP=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.0          # l'image construite au TP2
-export IMAGE_MCP_RAG=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.0-rag
+# l'image de DÉPART : celle qui tourne sur votre cluster (construite au TP2)
+export IMAGE_MCP=$(kubectl -n agent-ia get deploy mcp-k8s -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/-rag$//')
+# l'image d'ARRIVÉE : la même, plus le module rag
+export IMAGE_MCP_RAG=$IMAGE_MCP-rag
+echo "$IMAGE_MCP  →  $IMAGE_MCP_RAG"
 docker build --platform linux/amd64 --build-arg IMAGE_MCP=$IMAGE_MCP -f serveur-mcp/Dockerfile -t $IMAGE_MCP_RAG .
 docker push $IMAGE_MCP_RAG
 kubectl -n agent-ia set image deploy/mcp-k8s mcp=$IMAGE_MCP_RAG</code></pre></div>
+<div class="note"><b>Deux variables, deux images.</b> <code>IMAGE_MCP</code> est la base (le <code>FROM</code> du Dockerfile), <code>IMAGE_MCP_RAG</code> est le résultat. On part de l'image déployée, et non d'un tag écrit à la main : partir d'une ancienne version ferait perdre les outils ajoutés depuis au TP2.</div>
 <label class="etape"><input type="checkbox"><span>Activer l'outil</span></label>
 <div class="bloc"><pre><code>kubectl -n agent-ia set env deploy/mcp-k8s --from=secret/rag-dsn
 kubectl -n agent-ia set env deploy/mcp-k8s MODELE_EMBEDDING=nomic-embed-text
