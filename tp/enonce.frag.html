@@ -62,6 +62,7 @@ python3 -m venv .venv && . .venv/bin/activate      # un venv propre à ce TP
 pip install -r requirements.txt pytest
 RAG_DSN=postgresql://test@localhost:1/test python -m pytest -q tests   # 2 passed, 2 skipped</code></pre></div>
 <p>Les deux tests ignorés ont besoin d'une base de test : ils <b>vident la table</b> <code>morceaux</code>, d'où le <code>RAG_DSN</code> factice qui les écarte de votre base. Dans chaque nouveau terminal de ce TP : <code>cd ~/TP3-agent-ia-Rag && . .venv/bin/activate</code>, puis relancez les lignes <code>PG_IP</code>, <code>MDP</code> et les deux <code>export</code>. Le dépôt contient aussi, dans <code>tp1/app/</code>, le code du TP1 que l'évaluation réutilise (collecte des faits, diagnostic).</p>
+<div class="note"><b>RAG_DSN ?</b> <b>D</b>ata <b>S</b>ource <b>N</b>ame : l'adresse complète d'une base, sur une seule ligne. Rien à voir avec le DNS.<br><code>postgresql://rag:MOT_DE_PASSE@ADRESSE:5432/rag</code> = type de base, utilisateur, mot de passe, machine, port, nom de la base. Elle contient un mot de passe : dans le cluster, elle est donc dans un Secret.</div>
 <div class="note"><b>Deux façons de nommer la même base.</b> Dans le cluster, les pods utilisent le nom DNS <code>pgvector.agent-ia.svc</code> : c'est ce que contient le secret <code>rag-dsn</code>. Un nœud ne résout pas ce nom en général, d'où l'adresse IP ici. Si « base joignable » ne s'affiche pas, vous n'êtes probablement pas sur un nœud du cluster : connectez-vous-y en SSH.</div>
 
 <h2 id="s3"><span class="n">3</span>Indexer les runbooks</h2>
