@@ -44,11 +44,9 @@ RAG_DSN=postgresql://test@localhost:1/test python -m pytest -q tests   # 2 passe
 Image du serveur MCP avec le module rag, depuis la racine du dépôt :
 
 ```bash
-export IMAGE_MCP=$(kubectl -n agent-ia get deploy mcp-k8s -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/-rag$//')
-# l'image d'ARRIVÉE : la même, plus le module rag
-export IMAGE_MCP_RAG=$IMAGE_MCP-rag
-echo "$IMAGE_MCP  →  $IMAGE_MCP_RAG"
-docker build --platform linux/amd64 --build-arg IMAGE_MCP=$IMAGE_MCP -f serveur-mcp/Dockerfile -t $IMAGE_MCP_RAG .
+export VERSION=1.3          # la version du serveur MCP (TP2) en service sur le cluster
+export IMAGE=registry.efi-academy.com/$CANDIDAT/mcp-k8s
+docker build --platform linux/amd64 --build-arg IMAGE_MCP=$IMAGE:$VERSION -f serveur-mcp/Dockerfile -t $IMAGE:$VERSION-rag .
 ```
 
 Khlifi Houcem — Lead DevSecOps & Cloud

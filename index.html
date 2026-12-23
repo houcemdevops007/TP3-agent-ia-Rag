@@ -201,16 +201,20 @@ hybride        0.8     1.0     0.9</code></pre></div>
 <h2 id="s5"><span class="n">5</span>Donner l'outil à l'agent, par MCP</h2>
 <p>Le serveur MCP du TP2 contient déjà l'outil <code>chercher_runbook</code>, activé seulement si <code>RAG_DSN</code> est défini. Mais l'image du TP2 n'a pas le module <code>rag</code> de ce TP : on construit une nouvelle image à partir de celle du TP2, en y ajoutant <code>rag/</code> et ses dépendances (<code>serveur-mcp/Dockerfile</code>).</p>
 <label class="etape"><input type="checkbox"><span>Construire l'image du serveur MCP avec le module rag</span></label>
-<div class="bloc"><pre><code>cd ~/TP3-agent-ia-Rag
-# l'image de DÉPART : celle qui tourne sur votre cluster (construite au TP2)
-export IMAGE_MCP=$(kubectl -n agent-ia get deploy mcp-k8s -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/-rag$//')
-# l'image d'ARRIVÉE : la même, plus le module rag
-export IMAGE_MCP_RAG=$IMAGE_MCP-rag
-echo "$IMAGE_MCP  →  $IMAGE_MCP_RAG"
-docker build --platform linux/amd64 --build-arg IMAGE_MCP=$IMAGE_MCP -f serveur-mcp/Dockerfile -t $IMAGE_MCP_RAG .
-docker push $IMAGE_MCP_RAG
+<p>Le code du serveur MCP est dans l'image du TP2, pas dans ce dépôt. On part donc de cette image (le <code>FROM</code> du Dockerfile) et on y ajoute <code>rag/</code>. À la fin, <b>une seule image tourne</b> : la nouvelle.</p>
+<p><b>1. Sur le cluster</b> : relevez la version en service.</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia get deploy mcp-k8s -o jsonpath='{.spec.template.spec.containers[0].image}'; echo</code></pre></div>
+<p><b>2. Sur la machine Docker</b> (<code>kubectl</code> n'y est pas nécessaire) : mettez cette version dans <code>VERSION</code>.</p>
+<div class="bloc"><pre><code>git clone https://github.com/houcemdevops007/TP3-agent-ia-Rag.git ; cd TP3-agent-ia-Rag && git pull
+export CANDIDAT=prenom-nom
+export VERSION=1.3                       # la version relevée à l'étape 1, sans « -rag »
+export IMAGE=registry.efi-academy.com/$CANDIDAT/mcp-k8s
+docker build --platform linux/amd64 --build-arg IMAGE_MCP=$IMAGE:$VERSION -f serveur-mcp/Dockerfile -t $IMAGE:$VERSION-rag .
+docker push $IMAGE:$VERSION-rag</code></pre></div>
+<p><b>3. Sur le cluster</b> : déployez la nouvelle image.</p>
+<div class="bloc"><pre><code>export IMAGE_MCP_RAG=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.3-rag       # la même version
 kubectl -n agent-ia set image deploy/mcp-k8s mcp=$IMAGE_MCP_RAG</code></pre></div>
-<div class="note"><b>Deux variables, deux images.</b> <code>IMAGE_MCP</code> est la base (le <code>FROM</code> du Dockerfile), <code>IMAGE_MCP_RAG</code> est le résultat. On part de l'image déployée, et non d'un tag écrit à la main : partir d'une ancienne version ferait perdre les outils ajoutés depuis au TP2.</div>
+<div class="note"><b>Prenez bien la version en service.</b> Partir d'une plus ancienne ferait perdre les outils ajoutés depuis au TP2.</div>
 <label class="etape"><input type="checkbox"><span>Activer l'outil</span></label>
 <div class="bloc"><pre><code>kubectl -n agent-ia set env deploy/mcp-k8s --from=secret/rag-dsn
 kubectl -n agent-ia set env deploy/mcp-k8s MODELE_EMBEDDING=nomic-embed-text
