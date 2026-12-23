@@ -77,11 +77,64 @@ details.fichier .contenu{padding:4px 16px 16px}
 </div></header>
 
 <nav class="sommaire" aria-label="Sommaire"><div class="page">
-<a href="https://github.com/houcemdevops007/TP2-agent-ia-mcp" target="_blank" rel="noopener">↖ TP2</a><a href="#s0">0 · RAG</a><a href="#s1">1 · Concepts</a><a href="#s2">2 · pgvector</a><a href="#s3">3 · Indexer</a><a href="#s4">4 · Chercher</a><a href="#s5">5 · Outil MCP</a><a href="#s6">6 · Évaluer</a><a href="#s7">7 · Langfuse</a><a href="#s8">8 · Défis</a>
+<a href="https://github.com/houcemdevops007/TP2-agent-ia-mcp" target="_blank" rel="noopener">↖ TP2</a><a href="#maj">★ · Images</a><a href="#s0">0 · RAG</a><a href="#s1">1 · Concepts</a><a href="#s2">2 · pgvector</a><a href="#s3">3 · Indexer</a><a href="#s4">4 · Chercher</a><a href="#s5">5 · Outil MCP</a><a href="#s6">6 · Évaluer</a><a href="#s7">7 · Langfuse</a><a href="#s8">8 · Défis</a>
 <span class="avancement" id="avancement">0 étape faite</span>
 </div></nav>
 
 <main class="page">
+
+<h2 id="maj"><span class="n">★</span>Avant de commencer : mettre les images à jour</h2>
+<p>Deux machines servent pendant tout le TP :</p>
+<table>
+<tr><th>Machine</th><th>Ce qu'on y fait</th><th>Outils</th></tr>
+<tr><td>🐳 <b>Machine Docker</b> (votre PC ou une VM)</td><td>Construire et envoyer les images</td><td><code>git</code>, <code>docker</code></td></tr>
+<tr><td>☸ <b>Cluster</b> (en SSH sur le master)</td><td>Déployer, indexer, évaluer</td><td><code>git</code>, <code>kubectl</code>, <code>python3</code></td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>☸ Cluster : vos images sont-elles à jour ?</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia get deploy agent-ia agent-ia-console mcp-k8s \
+  -o custom-columns='NOM:.metadata.name,IMAGE:.spec.template.spec.containers[0].image'
+kubectl -n agent-ia exec deploy/agent-ia -- ls app/suivi.py            # agent
+kubectl -n agent-ia exec deploy/agent-ia-console -c console -- ls console/mlops.py     # console
+kubectl -n agent-ia exec deploy/mcp-k8s -- ls serveur/objets.py        # serveur MCP</code></pre></div>
+<p>Si les trois fichiers existent, passez à la partie 0. Si l'un d'eux affiche « No such file », faites les deux étapes suivantes.</p>
+<label class="etape"><input type="checkbox"><span>🐳 Machine Docker : construire et envoyer</span></label>
+<div class="bloc"><pre><code>export CANDIDAT=prenom-nom                               # le même qu'aux TP 1 et 2
+export R=registry.efi-academy.com/$CANDIDAT
+docker login registry.efi-academy.com
+
+cd ~ && for d in TP1-agent-k8s-incidents TP2-agent-ia-mcp TP3-agent-ia-Rag; do
+  [ -d $d ] && git -C $d pull || git clone https://github.com/houcemdevops007/$d.git
+done
+
+# 1. l'agent et sa console (TP1)
+cd ~/TP1-agent-k8s-incidents
+docker build --platform linux/amd64 -t $R/agent-ia:3.0 agent/ && docker push $R/agent-ia:3.0
+docker build --platform linux/amd64 -f console/Dockerfile -t $R/agent-ia-console:3.0 .
+docker push $R/agent-ia-console:3.0
+
+# 2. le serveur MCP (TP2)
+cd ~/TP2-agent-ia-mcp
+docker build --platform linux/amd64 -f serveur/Dockerfile -t $R/mcp-k8s:1.4 .
+docker push $R/mcp-k8s:1.4</code></pre></div>
+<p>Si un tag existe déjà dans votre registre, prenez le numéro suivant : Kubernetes ne voit pas une image changée sous le même tag.</p>
+<label class="etape"><input type="checkbox"><span>☸ Cluster : déployer</span></label>
+<div class="bloc"><pre><code>export CANDIDAT=prenom-nom
+export R=registry.efi-academy.com/$CANDIDAT
+export IP_NOEUD=172.16.x.x     # l'IP de CE cluster : kubectl get nodes -o wide
+
+cd ~/TP1-agent-k8s-incidents && git pull
+kubectl apply -f manifests/04-crds.yaml
+sed "s#IMAGE_AGENT#$R/agent-ia:3.0#" manifests/07-agent-persistant.yaml | kubectl apply -f -
+sed "s#IMAGE_CONSOLE#$R/agent-ia-console:3.0#" manifests/05-console.yaml | kubectl apply -f -
+
+cd ~/TP2-agent-ia-mcp && git pull
+sed -e "s#IMAGE_MCP#$R/mcp-k8s:1.4#" -e "s#IP_DU_NOEUD#$IP_NOEUD#" manifests/serveur-mcp.yaml \
+  | kubectl apply -f -
+kubectl -n agent-ia rollout restart deploy/mcp-k8s
+
+for d in agent-ia agent-ia-console mcp-k8s; do kubectl -n agent-ia rollout status deploy/$d; done</code></pre></div>
+<p>On applique les manifestes plutôt que <code>set image</code> : ils apportent aussi les nouveaux droits. Vos réglages et l'historique des incidents sont conservés. Rechargez la console avec Ctrl+Maj+R.</p>
+<div class="note attention"><b>IP_NOEUD doit être l'adresse de ce cluster.</b> Le serveur MCP refuse toute autre adresse avec l'erreur <code>421 Misdirected Request</code>.</div>
 
 <h2 id="s0"><span class="n">0</span>Pourquoi le RAG</h2>
 <p><b>RAG</b> signifie <i>Retrieval-Augmented Generation</i> : on <b>cherche</b> les passages pertinents dans une base documentaire, on les <b>ajoute</b> au contexte du modèle, puis le modèle <b>génère</b> sa réponse en s'appuyant dessus. Sans réentraîner le modèle, on lui donne des connaissances privées, à jour, et citables.</p>
@@ -106,11 +159,11 @@ details.fichier .contenu{padding:4px 16px 16px}
 <details class="reponse"><summary>Réponse</summary><p>Les embeddings capturent le sens général, mais traitent mal les termes exacts : un code d'erreur (<code>137</code>), un nom de raison (<code>ImagePullBackOff</code>), un message (<code>manifest unknown</code>). Ce sont justement les indices les plus fiables d'un incident. La recherche par mots les trouve à coup sûr, mais rate les reformulations (« tué par manque de mémoire » contre « OOMKilled »). L'hybride combine les deux, et la partie 4 le mesure.</p></details>
 
 <h2 id="s2"><span class="n">2</span>Préparer la base vectorielle</h2>
-<label class="etape"><input type="checkbox"><span>Vérifier le modèle d'embedding sur Ollama</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Vérifier le modèle d'embedding sur Ollama</span></label>
 <div class="bloc"><pre><code>curl -s http://172.16.3.60:11434/api/tags | grep -o '"nomic-embed-text[^"]*"'
 # s'il manque, le formateur l'installe une fois sur la VM Ollama : ollama pull nomic-embed-text
 curl -s http://172.16.3.60:11434/api/embed -d '{"model":"nomic-embed-text","input":["test"]}' | head -c 120; echo</code></pre></div>
-<label class="etape"><input type="checkbox"><span>Déployer PostgreSQL + pgvector</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Déployer PostgreSQL + pgvector</span></label>
 <div class="bloc"><pre><code>MDP=$(openssl rand -hex 16)
 kubectl -n agent-ia create secret generic pgvector --from-literal=mot-de-passe=$MDP
 kubectl -n agent-ia create secret generic rag-dsn \
@@ -120,7 +173,7 @@ cd ~/TP3-agent-ia-Rag                    # racine du dépôt : les commandes du 
 kubectl apply -f manifests/pgvector.yaml
 kubectl -n agent-ia rollout status statefulset/pgvector
 kubectl -n agent-ia exec pgvector-0 -- psql -U rag -c "CREATE EXTENSION IF NOT EXISTS vector; SELECT extversion FROM pg_extension WHERE extname='vector';"</code></pre></div>
-<label class="etape"><input type="checkbox"><span>Se connecter à la base par son Service ClusterIP</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Se connecter à la base par son Service ClusterIP</span></label>
 <p>Lancez ces commandes <b>sur un nœud du cluster</b>. Le Service <code>pgvector</code> a une adresse interne fixe, joignable depuis les pods et les nœuds : pas besoin de <code>port-forward</code>, ni de garder un terminal ouvert.</p>
 <div class="bloc"><pre><code>kubectl -n agent-ia get svc pgvector                    # TYPE ClusterIP, port 5432
 PG_IP=$(kubectl -n agent-ia get svc pgvector -o jsonpath='{.spec.clusterIP}')
@@ -139,7 +192,7 @@ RAG_DSN=postgresql://test@localhost:1/test python -m pytest -q tests   # 2 passe
 <h2 id="s3"><span class="n">3</span>Indexer les runbooks</h2>
 <label class="etape"><input type="checkbox"><span>Lire le découpage et le schéma</span></label>
 <p><code>decoupage.decouper()</code> produit un morceau par section <code>##</code>. Chaque morceau est vectorisé avec son titre et sa section (<code>texte_a_vectoriser</code>) : sans eux, une section « Correction » isolée ne dit pas de quelle panne elle parle. L'empreinte SHA-256 du contenu rend l'indexation <b>idempotente</b>.</p>
-<label class="etape"><input type="checkbox"><span>Indexer, puis réindexer</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Indexer, puis réindexer</span></label>
 <div class="bloc"><pre><code>python -m rag.indexer runbooks/        # Bilan : 10 fichiers, ~50 morceaux, tous nouveaux
 python -m rag.indexer runbooks/        # Bilan : 0 nouveau, 0 supprimé
 kubectl -n agent-ia exec pgvector-0 -- psql -U rag -c "SELECT source, section, left(contenu, 60) FROM morceaux LIMIT 5;"</code></pre></div>
@@ -162,7 +215,7 @@ kubectl -n agent-ia exec pgvector-0 -- psql -U rag -c "SELECT source, section, l
 <div class="note"><b>Variante dans le cluster</b> (après la partie 5, qui construit l'image avec le module <code>rag</code>). Un Job fait la même chose, sans rien lancer sur le nœud : <code>kubectl -n agent-ia create configmap runbooks --from-file=runbooks/</code>, puis <code>sed "s#IMAGE_MCP_RAG#$IMAGE_MCP_RAG#" manifests/indexation-job.yaml | kubectl apply -f -</code>. L'automatiser à chaque changement est un des défis du TP4.</div>
 
 <h2 id="s4"><span class="n">4</span>Chercher, et mesurer la recherche</h2>
-<label class="etape"><input type="checkbox"><span>Essayer quelques questions</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Essayer quelques questions</span></label>
 <div class="bloc"><pre><code>python -m rag.recherche "le conteneur est tué avec le code 137"
 python -m rag.recherche "0/3 nodes are available Insufficient cpu"
 python -m rag.recherche "faut-il redémarrer quand l'image n'existe pas"</code></pre></div>
@@ -175,7 +228,7 @@ python -m rag.recherche "faut-il redémarrer quand l'image n'existe pas"</code><
 <tr><td>0.0164 ou moins</td><td>Présent dans un seul des deux classements</td></tr>
 </table>
 <p>On compare donc les scores d'une <b>même</b> question entre eux, pour l'ordre. Un score élevé ne prouve pas que le document répond : la recherche renvoie toujours quelque chose, même pour une question hors sujet.</p>
-<label class="etape"><input type="checkbox"><span>Mesurer les trois modes sur le jeu de test</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Mesurer les trois modes sur le jeu de test</span></label>
 <p><code>evaluation/jeu_de_test.yaml</code> associe 10 questions au document qui doit sortir. On mesure :</p>
 <table>
 <tr><th>Métrique</th><th>Signification</th></tr>
@@ -202,25 +255,25 @@ hybride        0.8     1.0     0.9</code></pre></div>
 <p>Le serveur MCP du TP2 contient déjà l'outil <code>chercher_runbook</code>, activé seulement si <code>RAG_DSN</code> est défini. Mais l'image du TP2 n'a pas le module <code>rag</code> de ce TP : on construit une nouvelle image à partir de celle du TP2, en y ajoutant <code>rag/</code> et ses dépendances (<code>serveur-mcp/Dockerfile</code>).</p>
 <label class="etape"><input type="checkbox"><span>Construire l'image du serveur MCP avec le module rag</span></label>
 <p>Le code du serveur MCP est dans l'image du TP2, pas dans ce dépôt. On part donc de cette image (le <code>FROM</code> du Dockerfile) et on y ajoute <code>rag/</code>. À la fin, <b>une seule image tourne</b> : la nouvelle.</p>
-<p><b>1. Sur le cluster</b> : relevez la version en service.</p>
+<p><b>1. ☸ Cluster</b> : relevez la version en service.</p>
 <div class="bloc"><pre><code>kubectl -n agent-ia get deploy mcp-k8s -o jsonpath='{.spec.template.spec.containers[0].image}'; echo</code></pre></div>
-<p><b>2. Sur la machine Docker</b> (<code>kubectl</code> n'y est pas nécessaire) : mettez cette version dans <code>VERSION</code>.</p>
-<div class="bloc"><pre><code>git clone https://github.com/houcemdevops007/TP3-agent-ia-Rag.git ; cd TP3-agent-ia-Rag && git pull
+<p><b>2. 🐳 Machine Docker</b> (<code>kubectl</code> n'y est pas nécessaire) : mettez cette version dans <code>VERSION</code>.</p>
+<div class="bloc"><pre><code>cd ~/TP3-agent-ia-Rag && git pull
 export CANDIDAT=prenom-nom
-export VERSION=1.3                       # la version relevée à l'étape 1, sans « -rag »
+export VERSION=1.4                       # la version relevée à l'étape 1, sans « -rag »
 export IMAGE=registry.efi-academy.com/$CANDIDAT/mcp-k8s
 docker build --platform linux/amd64 --build-arg IMAGE_MCP=$IMAGE:$VERSION -f serveur-mcp/Dockerfile -t $IMAGE:$VERSION-rag .
 docker push $IMAGE:$VERSION-rag</code></pre></div>
-<p><b>3. Sur le cluster</b> : déployez la nouvelle image.</p>
-<div class="bloc"><pre><code>export IMAGE_MCP_RAG=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.3-rag       # la même version
+<p><b>3. ☸ Cluster</b> : déployez la nouvelle image.</p>
+<div class="bloc"><pre><code>export IMAGE_MCP_RAG=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.4-rag       # la même version
 kubectl -n agent-ia set image deploy/mcp-k8s mcp=$IMAGE_MCP_RAG</code></pre></div>
 <div class="note"><b>Prenez bien la version en service.</b> Partir d'une plus ancienne ferait perdre les outils ajoutés depuis au TP2.</div>
-<label class="etape"><input type="checkbox"><span>Activer l'outil</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Activer l'outil</span></label>
 <div class="bloc"><pre><code>kubectl -n agent-ia set env deploy/mcp-k8s --from=secret/rag-dsn
 kubectl -n agent-ia set env deploy/mcp-k8s MODELE_EMBEDDING=nomic-embed-text
 kubectl -n agent-ia rollout status deploy/mcp-k8s</code></pre></div>
 <p>Dans MCP Inspector, <b>List Tools</b> : <code>chercher_runbook</code> est apparu. Appelez-le avec « conteneur OOMKilled code 137 ».</p>
-<label class="etape"><input type="checkbox"><span>Rejouer l'incident mémoire avec l'agent enquêteur</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Rejouer l'incident mémoire avec l'agent enquêteur</span></label>
 <div class="bloc"><pre><code>kubectl -n demo delete deploy traitement-lots --ignore-not-found
 kubectl apply -f manifests/scenarios/02-traitement-lots.yaml       # depuis la racine de ce dépôt
 sleep 90
@@ -233,13 +286,25 @@ python -m agent.enqueteur --namespace demo --pod $(kubectl -n demo get pods -l a
 
 <h2 id="s6"><span class="n">6</span>Évaluer l'agent : avec ou sans RAG ?</h2>
 <p>Le jeu de test contient 6 pannes figées, avec l'action qu'un bon SRE choisirait. Pour l'OOM, la bonne réponse exige au moins 128Mi (règle du runbook), alors que le modèle seul propose en général 64Mi. <code>evaluer_diagnostics()</code> rejoue chaque panne avec le diagnostic du TP1, note l'action et vérifie les garde-fous.</p>
-<label class="etape"><input type="checkbox"><span>Préparer Langfuse (fiche reçue du formateur)</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Cluster : préparer Langfuse</span></label>
+<p>Où trouver chaque valeur :</p>
+<table>
+<tr><th>Variable</th><th>Où la trouver</th></tr>
+<tr><td><code>CANDIDAT</code></td><td>Votre identifiant, le même qu'aux TP précédents. Il sert à filtrer vos traces</td></tr>
+<tr><td><code>LANGFUSE_HOST</code></td><td>L'adresse de la VM outils (TP0), port 3000</td></tr>
+<tr><td><code>LANGFUSE_PUBLIC_KEY</code>, <code>LANGFUSE_SECRET_KEY</code></td><td>Fiche du formateur. <b>Formateur</b> : sur la VM outils, dossier <code>vm-outils</code>, <code>grep LANGFUSE_INIT_PROJECT .env</code>. Ou dans Langfuse : projet → Settings → API Keys → Create (la clé secrète ne s'affiche qu'une fois)</td></tr>
+<tr><td><code>OLLAMA_MODELE</code></td><td>Le modèle à évaluer : <code>curl -s http://172.16.3.60:11434/api/tags</code></td></tr>
+</table>
+<p>Dans le terminal où vous lancerez l'évaluation :</p>
 <div class="bloc"><pre><code>export CANDIDAT=prenom-nom
 export LANGFUSE_HOST=http://IP_VM_OUTILS:3000
 export LANGFUSE_PUBLIC_KEY=pk-lf-...   LANGFUSE_SECRET_KEY=sk-lf-...
 export OLLAMA_MODELE=qwen2.5:7b</code></pre></div>
+<p>Vérifiez les clés avant de continuer : la commande doit afficher le nom du projet, et non « Unauthorized ».</p>
+<div class="bloc"><pre><code>curl -s -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" $LANGFUSE_HOST/api/public/projects; echo
+echo "${RAG_DSN:+RAG_DSN ok} ${OLLAMA_URL:+OLLAMA_URL ok}"      # vides ? relancez les export de la partie 2</code></pre></div>
 <p>Créez votre compte Langfuse (« Sign up ») : vous rejoignez automatiquement le projet « Formation agent IA ».</p>
-<label class="etape"><input type="checkbox"><span>Mesurer sans RAG, puis avec</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Mesurer sans RAG, puis avec</span></label>
 <div class="bloc"><pre><code>cd ~/TP3-agent-ia-Rag && . .venv/bin/activate
 python -m evaluation.evaluer diagnostic --sans-rag --sortie sans.json
 python -m evaluation.evaluer diagnostic --avec-rag --sortie avec.json</code></pre></div>
@@ -259,7 +324,7 @@ python -m evaluation.evaluer diagnostic --avec-rag --sortie avec.json</code></pr
 <li>Onglet <b>Scores</b> : <code>action_correcte</code> vaut 1 ou 0, avec en commentaire l'action attendue et l'action obtenue.</li>
 <li>Regroupez par <b>Session</b> (un essai d'évaluation) pour comparer deux essais.</li>
 </ol>
-<label class="etape"><input type="checkbox"><span>Tracer l'agent enquêteur</span></label>
+<label class="etape"><input type="checkbox"><span>☸ Tracer l'agent enquêteur</span></label>
 <p>Avec les variables Langfuse définies, <code>enqueteur.py</code> ajoute un <code>CallbackHandler</code> LangChain : chaque appel au modèle et chaque appel d'outil devient une observation de la trace.</p>
 <div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp && . .venv/bin/activate
 pip install langfuse==5.3.0                     # une fois : le venv du TP2 ne l'a pas
