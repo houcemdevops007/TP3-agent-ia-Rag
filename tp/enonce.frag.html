@@ -122,7 +122,7 @@ RAG_DSN=postgresql://test@localhost:1/test python -m pytest -q tests   # 2 passe
 <label class="etape"><input type="checkbox"><span>Lire le découpage et le schéma</span></label>
 <p><code>decoupage.decouper()</code> produit un morceau par section <code>##</code>. Chaque morceau est vectorisé avec son titre et sa section (<code>texte_a_vectoriser</code>) : sans eux, une section « Correction » isolée ne dit pas de quelle panne elle parle. L'empreinte SHA-256 du contenu rend l'indexation <b>idempotente</b>.</p>
 <label class="etape"><input type="checkbox"><span>☸ Indexer, puis réindexer</span></label>
-<div class="bloc"><pre><code>python -m rag.indexer runbooks/        # Bilan : 10 fichiers, ~50 morceaux, tous nouveaux
+<div class="bloc"><pre><code>python -m rag.indexer runbooks/        # Bilan : 11 fichiers, ~55 morceaux, tous nouveaux
 python -m rag.indexer runbooks/        # Bilan : 0 nouveau, 0 supprimé
 kubectl -n agent-ia exec pgvector-0 -- psql -U rag -c "SELECT source, section, left(contenu, 60) FROM morceaux LIMIT 5;"</code></pre></div>
 <table>
